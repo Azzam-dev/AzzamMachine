@@ -162,14 +162,15 @@ func byteChunks(_ bitString: String) -> String {
 }
 
 // Program goal: append ASCII bits for "Azzam":
-// A    = 01000001
-// z    = 01111010
-// z    = 01111010
-// a    = 01100001
-// m    = 01101101
+// A = 01000001
+// z = 01111010 (executed twice using a loop)
+// a = 01100001
+// m = 01101101
 //
-// Total payload bits = 40, plus final halt = 41 instructions (< 50).
+// Program size is reduced by reusing one 8-instruction z block.
+// Total instructions: 33 (32 steps + halt), still outputting 40 payload bits.
 let program: [Instruction] = [
+    // A (8 bits)
     .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
     .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
     .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
@@ -179,24 +180,18 @@ let program: [Instruction] = [
     .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
     .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
 
+    // z block start (8 bits: 01111010)
     .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
     .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
     .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
     .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
     .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
     .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
-    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
-    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 18, onTrue: nil, onFalse: nil),
+    // read index 18: false during first z pass, true during second z pass
+    .step(append: false, nextIndex: 0, onTrue: 16, onFalse: 8),
 
-    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
-    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
-    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
-    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
-    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
-    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
-    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
-    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
-
+    // a (8 bits)
     .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
     .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
     .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
@@ -206,6 +201,7 @@ let program: [Instruction] = [
     .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
     .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
 
+    // m (8 bits)
     .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
     .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
     .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
@@ -230,5 +226,6 @@ print("After (full):", bits(vm.machine.cells))
 print("Payload bits:", payloadBits)
 print("Payload bytes:", byteChunks(payloadBits))
 print("Target bytes: 01000001 01111010 01111010 01100001 01101101")
+print("Program instruction count:", program.count)
 print("Count:", vm.machine.count, "Limit:", AzzamMachine.limit)
 print("pc:", vm.pc, "idx:", vm.idx, "flag:", vm.flag)
