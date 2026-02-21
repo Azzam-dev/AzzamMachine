@@ -4,7 +4,7 @@ import Foundation
 enum MachineError: Error {
     /// Appending would exceed the machine hard limit.
     case tooManyCells
-    /// A read attempted to access an index outside current memory.
+    /// A read attempted to access a negative index.
     case outOfBounds
 }
 
@@ -23,14 +23,14 @@ struct AzzamMachine {
     /// Current number of cells.
     var count: Int { cells.count }
 
-    /// Reads an existing cell by index.
+    /// Reads a cell by index.
     ///
     /// - Parameter index: Zero-based cell index.
-    /// - Returns: The bit at `index`.
-    /// - Throws: `MachineError.outOfBounds` if index is invalid.
+    /// - Returns: Existing bit at `index`, or `false` if `index >= count`.
+    /// - Throws: `MachineError.outOfBounds` only for negative index.
     func read(_ index: Int) throws -> Bool {
-        guard cells.indices.contains(index) else { throw MachineError.outOfBounds }
-        return cells[index]
+        guard index >= 0 else { throw MachineError.outOfBounds }
+        return index < cells.count ? cells[index] : false
     }
 
     /// Appends one new bit at the end of memory.
@@ -45,28 +45,18 @@ struct AzzamMachine {
 
 /// AzzamMachine instruction set.
 ///
-/// `addr` values in jump instructions are program instruction indices.
+/// `addr` values are program instruction indices.
 enum Instruction {
     /// Stop execution.
     case halt
-    /// Set current machine index register (`idx`).
-    case setidx(Int)
-    /// Read `machine[idx]` into `flag`.
-    case read
-    /// Append `false`.
-    case app0
-    /// Append `true`.
-    case app1
-    /// Unconditional jump to instruction address.
-    case jmp(Int)
-    /// Jump to address if `flag == true`.
-    case jif1(Int)
-    /// Jump to address if `flag == false`.
-    case jif0(Int)
-    /// Set `flag = (idx < machine.count)`.
-    case len
-    /// Set `idx = machine.count` (append position).
-    case setend
+    /// One full machine step:
+    /// 1) read current cell at `idx` into `flag`
+    /// 2) append one bit (`true` or `false`)
+    /// 3) set new `idx`
+    /// 4) optionally branch by `flag`
+    ///
+    /// If branch address is `nil`, execution falls through to `pc + 1`.
+    case step(append: Bool, nextIndex: Int, onTrue: Int?, onFalse: Int?)
 }
 
 /// Runtime errors produced by the VM.
@@ -124,49 +114,26 @@ struct AzzamVM {
             halted = true
             pc += 1
 
-        case .setidx(let value):
-            idx = value
-            pc += 1
-
-        case .read:
+        case .step(let appendBit, let nextIndex, let onTrue, let onFalse):
             flag = try machine.read(idx)
-            pc += 1
+            try machine.append(appendBit)
+            idx = nextIndex
 
-        case .app0:
-            try machine.append(false)
-            pc += 1
-
-        case .app1:
-            try machine.append(true)
-            pc += 1
-
-        case .jmp(let addr):
-            try validateAddress(addr)
-            pc = addr
-
-        case .jif1(let addr):
             if flag {
-                try validateAddress(addr)
-                pc = addr
+                if let addr = onTrue {
+                    try validateAddress(addr)
+                    pc = addr
+                } else {
+                    pc += 1
+                }
             } else {
-                pc += 1
+                if let addr = onFalse {
+                    try validateAddress(addr)
+                    pc = addr
+                } else {
+                    pc += 1
+                }
             }
-
-        case .jif0(let addr):
-            if !flag {
-                try validateAddress(addr)
-                pc = addr
-            } else {
-                pc += 1
-            }
-
-        case .len:
-            flag = idx < machine.count
-            pc += 1
-
-        case .setend:
-            idx = machine.count
-            pc += 1
         }
     }
 
@@ -186,23 +153,67 @@ func bits(_ values: [Bool]) -> String {
     values.map { $0 ? "1" : "0" }.joined()
 }
 
-// Example software for AzzamMachine:
-// 0: setidx 0   -> select first cell
-// 1: read       -> flag = cell[0]
-// 2: jif1 5     -> if true, jump to instruction 5
-// 3: setend
-// 4: app0
-// 5: setend
-// 6: app1
-// 7: halt
+func byteChunks(_ bitString: String) -> String {
+    stride(from: 0, to: bitString.count, by: 8).map { start in
+        let s = bitString.index(bitString.startIndex, offsetBy: start)
+        let e = bitString.index(s, offsetBy: min(8, bitString.count - start))
+        return String(bitString[s..<e])
+    }.joined(separator: " ")
+}
+
+// Program goal: append ASCII bits for "Azzam":
+// A    = 01000001
+// z    = 01111010
+// z    = 01111010
+// a    = 01100001
+// m    = 01101101
+//
+// Total payload bits = 40, plus final halt = 41 instructions (< 50).
 let program: [Instruction] = [
-    .setidx(0), // read first cell
-    .read,
-    .jif1(0),   // if first cell is true, jump to append 1
-    .setend,    // else append 0
-    .app0,
-    .setend,
-    .app1,      // always append 1 next
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: false, nextIndex: 0, onTrue: nil, onFalse: nil),
+    .step(append: true, nextIndex: 0, onTrue: nil, onFalse: nil),
     .halt
 ]
 
@@ -213,6 +224,11 @@ do {
 } catch {
     print("Run failed:", error)
 }
-print("After:", bits(vm.machine.cells))
+let payload = Array(vm.machine.cells.dropFirst())
+let payloadBits = bits(payload)
+print("After (full):", bits(vm.machine.cells))
+print("Payload bits:", payloadBits)
+print("Payload bytes:", byteChunks(payloadBits))
+print("Target bytes: 01000001 01111010 01111010 01100001 01101101")
 print("Count:", vm.machine.count, "Limit:", AzzamMachine.limit)
 print("pc:", vm.pc, "idx:", vm.idx, "flag:", vm.flag)
